@@ -326,6 +326,25 @@ class AgriSprayFleetManager:
             "low_battery_drone_ids": sorted(low_ids),
         }
 
+    def field_coverage_efficiency_summary(self) -> Dict[str, object]:
+        """Compute completed vs. planned field hectare coverage percentage and average dispensed L/ha."""
+        planned_ha = round(sum(m.area_hectares for m in self.missions), 2)
+        completed_missions = [m for m in self.missions if m.status == "COMPLETED"]
+        completed_ha = round(sum(m.area_hectares for m in completed_missions), 2)
+        coverage_pct = round((completed_ha / planned_ha) * 100.0, 2) if planned_ha > 0 else 0.0
+        dispensed_l = round(
+            sum(m.actual_liters_dispensed for m in completed_missions if m.actual_liters_dispensed is not None),
+            2,
+        )
+        avg_l_per_ha = round(dispensed_l / completed_ha, 2) if completed_ha > 0 else 0.0
+        return {
+            "planned_hectares_total": planned_ha,
+            "completed_hectares_total": completed_ha,
+            "remaining_hectares": round(max(0.0, planned_ha - completed_ha), 2),
+            "coverage_completion_pct": coverage_pct,
+            "average_dispensed_l_per_ha": avg_l_per_ha,
+        }
+
 
 
 

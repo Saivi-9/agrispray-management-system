@@ -282,6 +282,37 @@ def test_fleet_battery_readiness_audit():
     assert audit["low_battery_drone_ids"] == ["DRN-A2"]
 
 
+def test_field_coverage_efficiency_summary():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit(drone_id="DRN-C1", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=95.0))
+    m1 = SprayMission(
+        mission_id="MSN-C1",
+        field_name="North Plot",
+        area_hectares=12.0,
+        target_dosage_l_per_ha=2.0,
+        wind_speed_kmh=10.0,
+        assigned_drone_id="DRN-C1",
+    )
+    m2 = SprayMission(
+        mission_id="MSN-C2",
+        field_name="South Plot",
+        area_hectares=8.0,
+        target_dosage_l_per_ha=2.5,
+        wind_speed_kmh=11.0,
+        assigned_drone_id="DRN-C1",
+    )
+    mgr.schedule_mission(m1)
+    mgr.schedule_mission(m2)
+    mgr.complete_mission("MSN-C1", actual_liters_used=24.0, battery_drain_pct=20.0)
+
+    cov = mgr.field_coverage_efficiency_summary()
+    assert cov["planned_hectares_total"] == 20.0
+    assert cov["completed_hectares_total"] == 12.0
+    assert cov["remaining_hectares"] == 8.0
+    assert cov["coverage_completion_pct"] == 60.0
+    assert cov["average_dispensed_l_per_ha"] == 2.0
+
+
 
 
 
