@@ -313,6 +313,47 @@ def test_field_coverage_efficiency_summary():
     assert cov["average_dispensed_l_per_ha"] == 2.0
 
 
+def test_refill_logistics_forecast():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit(drone_id="DRN-R1", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=90.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-R2", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=95.0))
+
+    m1 = SprayMission(
+        mission_id="MSN-R1",
+        field_name="East Orchard",
+        area_hectares=25.0,
+        target_dosage_l_per_ha=2.0,
+        wind_speed_kmh=10.0,
+        assigned_drone_id="DRN-R1",
+    )
+    m2 = SprayMission(
+        mission_id="MSN-R2",
+        field_name="West Grove",
+        area_hectares=30.0,
+        target_dosage_l_per_ha=2.0,
+        wind_speed_kmh=12.0,
+        assigned_drone_id="DRN-R2",
+    )
+    m3 = SprayMission(
+        mission_id="MSN-R3",
+        field_name="Done Block",
+        area_hectares=10.0,
+        target_dosage_l_per_ha=2.0,
+        wind_speed_kmh=8.0,
+        assigned_drone_id="DRN-R1",
+    )
+    mgr.schedule_mission(m1)
+    mgr.schedule_mission(m2)
+    mgr.schedule_mission(m3)
+    mgr.complete_mission("MSN-R3", actual_liters_used=20.0, battery_drain_pct=15.0)
+
+    forecast = mgr.refill_logistics_forecast()
+    assert forecast["active_missions_count"] == 2
+    assert forecast["total_required_liters"] == 110.0
+    assert forecast["total_refill_stops"] == 3
+    assert forecast["refill_stops_by_drone"] == {"DRN-R1": 2, "DRN-R2": 1}
+
+
 
 
 

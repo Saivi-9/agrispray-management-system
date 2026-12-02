@@ -345,6 +345,28 @@ class AgriSprayFleetManager:
             "average_dispensed_l_per_ha": avg_l_per_ha,
         }
 
+    def refill_logistics_forecast(self) -> Dict[str, object]:
+        """Forecast tank refill stops and pesticide supply needed for all non-completed missions."""
+        active_missions = [m for m in self.missions if m.status != "COMPLETED"]
+        per_drone_refills: Dict[str, int] = {}
+        total_refills = 0
+        total_liters = 0.0
+
+        for m in active_missions:
+            drone = self.drones[m.assigned_drone_id]
+            required_l = m.total_pesticide_required_liters
+            stops = max(0, int((required_l - 0.001) // drone.tank_capacity_liters)) if required_l > 0 else 0
+            total_refills += stops
+            total_liters += required_l
+            per_drone_refills[m.assigned_drone_id] = per_drone_refills.get(m.assigned_drone_id, 0) + stops
+
+        return {
+            "active_missions_count": len(active_missions),
+            "total_required_liters": round(total_liters, 2),
+            "total_refill_stops": total_refills,
+            "refill_stops_by_drone": dict(sorted(per_drone_refills.items())),
+        }
+
 
 
 
