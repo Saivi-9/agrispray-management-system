@@ -367,6 +367,62 @@ class AgriSprayFleetManager:
             "refill_stops_by_drone": dict(sorted(per_drone_refills.items())),
         }
 
+    def recommend_drone_for_mission(
+        self,
+        area_hectares: float,
+        target_dosage_l_per_ha: float,
+        min_battery_pct: float = 30.0,
+    ) -> Dict[str, object]:
+        """Select the best battery-ready drone minimizing refill stops and spray duration."""
+        if area_hectares <= 0 or target_dosage_l_per_ha <= 0:
+            raise ValueError("area_hectares and target_dosage_l_per_ha must be positive")
+        if min_battery_pct < 0.0 or min_battery_pct > 100.0:
+            raise ValueError("min_battery_pct must be between 0.0 and 100.0")
+
+        required_l = round(area_hectares * target_dosage_l_per_ha, 2)
+        if not self.drones:
+            return {
+                "recommended_drone_id": None,
+                "eligible_drones_count": 0,
+                "required_liters": required_l,
+                "estimated_refill_stops": None,
+                "estimated_spray_minutes": None,
+                "reason": "No registered drones",
+            }
+
+        candidates = []
+        for drone in self.drones.values():
+            if (
+                drone.battery_pct >= min_battery_pct
+                and drone.tank_capacity_liters > 0
+                and drone.flow_rate_l_per_min > 0
+            ):
+                refills = max(0, int((required_l - 0.001) // drone.tank_capacity_liters))
+                spray_min = round(required_l / drone.flow_rate_l_per_min, 2)
+                candidates.append((refills, spray_min, -drone.battery_pct, drone.drone_id, drone))
+
+        if not candidates:
+            return {
+                "recommended_drone_id": None,
+                "eligible_drones_count": 0,
+                "required_liters": required_l,
+                "estimated_refill_stops": None,
+                "estimated_spray_minutes": None,
+                "reason": "No drones meet minimum battery threshold",
+            }
+
+        candidates.sort(key=lambda item: (item[0], item[1], item[2], item[3]))
+        best_refills, best_minutes, _, best_id, best_drone = candidates[0]
+        return {
+            "recommended_drone_id": best_id,
+            "eligible_drones_count": len(candidates),
+            "required_liters": required_l,
+            "estimated_refill_stops": best_refills,
+            "estimated_spray_minutes": best_minutes,
+            "drone_battery_pct": best_drone.battery_pct,
+            "reason": "OK",
+        }
+
 
 
 

@@ -354,6 +354,40 @@ def test_refill_logistics_forecast():
     assert forecast["refill_stops_by_drone"] == {"DRN-R1": 2, "DRN-R2": 1}
 
 
+def test_recommend_drone_for_mission():
+    import pytest
+
+    mgr = AgriSprayFleetManager()
+    empty_rec = mgr.recommend_drone_for_mission(area_hectares=10.0, target_dosage_l_per_ha=2.0)
+    assert empty_rec["recommended_drone_id"] is None
+    assert empty_rec["eligible_drones_count"] == 0
+    assert empty_rec["reason"] == "No registered drones"
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-LOW", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=15.0, flow_rate_l_per_min=3.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-SMALL", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=95.0, flow_rate_l_per_min=2.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-OPT", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=85.0, flow_rate_l_per_min=3.2))
+
+    rec = mgr.recommend_drone_for_mission(area_hectares=16.0, target_dosage_l_per_ha=2.0, min_battery_pct=30.0)
+    assert rec["recommended_drone_id"] == "DRN-OPT"
+    assert rec["eligible_drones_count"] == 2
+    assert rec["required_liters"] == 32.0
+    assert rec["estimated_refill_stops"] == 0
+    assert rec["estimated_spray_minutes"] == 10.0
+    assert rec["drone_battery_pct"] == 85.0
+    assert rec["reason"] == "OK"
+
+    none_ready = mgr.recommend_drone_for_mission(area_hectares=10.0, target_dosage_l_per_ha=2.0, min_battery_pct=99.0)
+    assert none_ready["recommended_drone_id"] is None
+    assert none_ready["reason"] == "No drones meet minimum battery threshold"
+
+    with pytest.raises(ValueError):
+        mgr.recommend_drone_for_mission(area_hectares=0.0, target_dosage_l_per_ha=2.0)
+    with pytest.raises(ValueError):
+        mgr.recommend_drone_for_mission(area_hectares=5.0, target_dosage_l_per_ha=-1.0)
+    with pytest.raises(ValueError):
+        mgr.recommend_drone_for_mission(area_hectares=5.0, target_dosage_l_per_ha=2.0, min_battery_pct=105.0)
+
+
 
 
 
