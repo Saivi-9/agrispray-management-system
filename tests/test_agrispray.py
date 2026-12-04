@@ -388,6 +388,63 @@ def test_recommend_drone_for_mission():
         mgr.recommend_drone_for_mission(area_hectares=5.0, target_dosage_l_per_ha=2.0, min_battery_pct=105.0)
 
 
+def test_mission_readiness_audit():
+    import pytest
+
+    mgr = AgriSprayFleetManager()
+    empty_audit = mgr.mission_readiness_audit()
+    assert empty_audit["total_evaluated"] == 0
+    assert empty_audit["fleet_dispatch_ready_pct"] == 100.0
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-RDY", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=88.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-LOW", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=18.0))
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-GO",
+            field_name="Clear Valley",
+            area_hectares=5.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-RDY",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-STOP",
+            field_name="Windy Ridge",
+            area_hectares=4.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=25.0,
+            assigned_drone_id="DRN-LOW",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-DONE",
+            field_name="Done Field",
+            area_hectares=3.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=9.0,
+            assigned_drone_id="DRN-RDY",
+        )
+    )
+    mgr.complete_mission("MSN-DONE", actual_liters_used=6.0, battery_drain_pct=8.0)
+
+    audit = mgr.mission_readiness_audit(wind_limit_kmh=20.0, min_battery_pct=30.0)
+    assert audit["total_evaluated"] == 2
+    assert audit["dispatchable_count"] == 1
+    assert audit["blocked_count"] == 1
+    assert audit["dispatchable_mission_ids"] == ["MSN-GO"]
+    assert audit["blocked_reasons_by_mission"]["MSN-STOP"] == ["HIGH_WIND", "LOW_BATTERY"]
+    assert audit["fleet_dispatch_ready_pct"] == 50.0
+
+    with pytest.raises(ValueError):
+        mgr.mission_readiness_audit(wind_limit_kmh=0.0)
+    with pytest.raises(ValueError):
+        mgr.mission_readiness_audit(min_battery_pct=101.0)
+
+
 
 
 

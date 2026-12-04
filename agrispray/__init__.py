@@ -423,6 +423,50 @@ class AgriSprayFleetManager:
             "reason": "OK",
         }
 
+    def mission_readiness_audit(
+        self,
+        wind_limit_kmh: float = 20.0,
+        min_battery_pct: float = 30.0,
+    ) -> Dict[str, object]:
+        """Audit scheduled incomplete missions against wind, evaporation, and drone battery readiness."""
+        if wind_limit_kmh <= 0:
+            raise ValueError("wind_limit_kmh must be positive")
+        if min_battery_pct < 0.0 or min_battery_pct > 100.0:
+            raise ValueError("min_battery_pct must be between 0.0 and 100.0")
+
+        pending = [m for m in self.missions if m.status != "COMPLETED"]
+        dispatchable_ids: List[str] = []
+        blocked_reasons: Dict[str, List[str]] = {}
+
+        for m in pending:
+            reasons: List[str] = []
+            if m.wind_speed_kmh > wind_limit_kmh:
+                reasons.append("HIGH_WIND")
+            if m.ambient_temp_c >= 35.0 and m.relative_humidity_pct <= 25.0:
+                reasons.append("THERMAL_EVAPORATION")
+            drone = self.drones.get(m.assigned_drone_id)
+            if drone is None:
+                reasons.append("UNASSIGNED_DRONE")
+            elif drone.battery_pct < min_battery_pct:
+                reasons.append("LOW_BATTERY")
+
+            if reasons:
+                blocked_reasons[m.mission_id] = reasons
+            else:
+                dispatchable_ids.append(m.mission_id)
+
+        total = len(pending)
+        dispatchable_count = len(dispatchable_ids)
+        ready_pct = round((dispatchable_count / total) * 100.0, 1) if total > 0 else 100.0
+        return {
+            "total_evaluated": total,
+            "dispatchable_count": dispatchable_count,
+            "blocked_count": len(blocked_reasons),
+            "dispatchable_mission_ids": dispatchable_ids,
+            "blocked_reasons_by_mission": blocked_reasons,
+            "fleet_dispatch_ready_pct": ready_pct,
+        }
+
 
 
 
