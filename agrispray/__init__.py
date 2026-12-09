@@ -467,6 +467,38 @@ class AgriSprayFleetManager:
             "fleet_dispatch_ready_pct": ready_pct,
         }
 
+    def drone_utilization_report(self) -> Dict[str, object]:
+        """Summarize per-drone mission workload, completed coverage, and idle drone units."""
+        per_drone: Dict[str, Dict[str, object]] = {}
+        for drone_id, drone in sorted(self.drones.items()):
+            assigned = [m for m in self.missions if m.assigned_drone_id == drone_id]
+            completed = [m for m in assigned if m.status == "COMPLETED"]
+            per_drone[drone_id] = {
+                "model": drone.model,
+                "battery_pct": drone.battery_pct,
+                "assigned_missions": len(assigned),
+                "completed_missions": len(completed),
+                "planned_hectares": round(sum(m.area_hectares for m in assigned), 2),
+                "planned_liters": round(sum(m.total_pesticide_required_liters for m in assigned), 2),
+            }
+
+        idle_ids = [did for did, stats in per_drone.items() if stats["assigned_missions"] == 0]
+        active_items = [(did, stats) for did, stats in per_drone.items() if stats["assigned_missions"] > 0]
+        busiest_id = None
+        if active_items:
+            busiest_id = max(
+                active_items,
+                key=lambda item: (item[1]["assigned_missions"], item[1]["planned_hectares"], item[0]),
+            )[0]
+
+        return {
+            "registered_drones": len(self.drones),
+            "active_drones_count": len(active_items),
+            "idle_drone_ids": idle_ids,
+            "busiest_drone_id": busiest_id,
+            "utilization_by_drone": per_drone,
+        }
+
 
 
 

@@ -445,6 +445,47 @@ def test_mission_readiness_audit():
         mgr.mission_readiness_audit(min_battery_pct=101.0)
 
 
+def test_drone_utilization_report():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.drone_utilization_report()
+    assert empty["registered_drones"] == 0
+    assert empty["busiest_drone_id"] is None
+    assert empty["idle_drone_ids"] == []
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-U1", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=92.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-U2", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=85.0))
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-U1",
+            field_name="North Ridge",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-U1",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-U2",
+            field_name="South Valley",
+            area_hectares=6.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=9.0,
+            assigned_drone_id="DRN-U1",
+        )
+    )
+    mgr.complete_mission("MSN-U1", actual_liters_used=20.0, battery_drain_pct=12.0)
+
+    report = mgr.drone_utilization_report()
+    assert report["registered_drones"] == 2
+    assert report["active_drones_count"] == 1
+    assert report["idle_drone_ids"] == ["DRN-U2"]
+    assert report["busiest_drone_id"] == "DRN-U1"
+    assert report["utilization_by_drone"]["DRN-U1"]["assigned_missions"] == 2
+    assert report["utilization_by_drone"]["DRN-U1"]["completed_missions"] == 1
+    assert report["utilization_by_drone"]["DRN-U1"]["planned_hectares"] == 16.0
+
+
 
 
 
