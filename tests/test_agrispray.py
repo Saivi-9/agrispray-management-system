@@ -445,6 +445,65 @@ def test_mission_readiness_audit():
         mgr.mission_readiness_audit(min_battery_pct=101.0)
 
 
+def test_fleet_dispatch_schedule_plan():
+    mgr = AgriSprayFleetManager()
+    empty_plan = mgr.fleet_dispatch_schedule_plan()
+    assert empty_plan["ready_missions_count"] == 0
+    assert empty_plan["total_estimated_operation_minutes"] == 0.0
+    assert empty_plan["drones_requiring_recharge_during_queue"] == []
+    assert empty_plan["mission_queue"] == []
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-P1", model="Agras-T30", tank_capacity_liters=30.0, battery_pct=55.0, flow_rate_l_per_min=2.5))
+    mgr.register_drone(DroneUnit(drone_id="DRN-P2", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=92.0, flow_rate_l_per_min=4.0))
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-Q1",
+            field_name="North Orchard",
+            area_hectares=20.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-P1",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-Q2",
+            field_name="East Vineyard",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=11.0,
+            assigned_drone_id="DRN-P2",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-HOLD",
+            field_name="Windy Plateau",
+            area_hectares=8.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=26.0,
+            assigned_drone_id="DRN-P2",
+        )
+    )
+
+    plan = mgr.fleet_dispatch_schedule_plan(turnaround_minutes_per_refill=10.0)
+    assert plan["ready_missions_count"] == 2
+    assert plan["total_spray_minutes"] == 21.0
+    assert plan["total_refill_turnaround_minutes"] == 10.0
+    assert plan["total_estimated_operation_minutes"] == 31.0
+    assert plan["drones_requiring_recharge_during_queue"] == ["DRN-P1"]
+    assert plan["mission_queue"][0]["mission_id"] == "MSN-Q1"
+    assert plan["mission_queue"][0]["refill_stops"] == 1
+    assert plan["mission_queue"][0]["requires_mid_queue_recharge"] is True
+    assert plan["mission_queue"][1]["mission_id"] == "MSN-Q2"
+    assert plan["mission_queue"][1]["refill_stops"] == 0
+    assert plan["mission_queue"][1]["requires_mid_queue_recharge"] is False
+
+    with pytest.raises(ValueError):
+        mgr.fleet_dispatch_schedule_plan(turnaround_minutes_per_refill=-1.0)
+
+
 
 
 
