@@ -467,6 +467,62 @@ class AgriSprayFleetManager:
             "fleet_dispatch_ready_pct": ready_pct,
         }
 
+    def fleet_dispatch_schedule_plan(
+        self,
+        turnaround_minutes_per_refill: float = 8.0,
+    ) -> Dict[str, object]:
+        """Build an operational dispatch timeline for READY missions including refill turnaround and battery checks."""
+        if turnaround_minutes_per_refill < 0.0:
+            raise ValueError("turnaround_minutes_per_refill must be non-negative")
+
+        ready_missions = [m for m in self.missions if m.status == "READY"]
+        sim_battery = {drone_id: drone.battery_pct for drone_id, drone in self.drones.items()}
+        queue_entries: List[Dict[str, object]] = []
+        drones_needing_recharge: set[str] = set()
+        total_spray_min = 0.0
+        total_turnaround_min = 0.0
+
+        for m in ready_missions:
+            drone = self.drones[m.assigned_drone_id]
+            required_l = m.total_pesticide_required_liters
+            refill_stops = max(0, int((required_l - 0.001) // drone.tank_capacity_liters)) if required_l > 0 else 0
+            spray_min = round(required_l / drone.flow_rate_l_per_min, 2)
+            turnaround_min = round(refill_stops * turnaround_minutes_per_refill, 2)
+            mission_total_min = round(spray_min + turnaround_min, 2)
+            drain_pct = round(m.area_hectares * 1.8, 2)
+            projected_bat = round(max(0.0, sim_battery[drone.drone_id] - drain_pct), 2)
+            needs_mid_recharge = projected_bat < 30.0
+            if needs_mid_recharge:
+                drones_needing_recharge.add(drone.drone_id)
+            sim_battery[drone.drone_id] = projected_bat
+
+            total_spray_min += spray_min
+            total_turnaround_min += turnaround_min
+            queue_entries.append({
+                "mission_id": m.mission_id,
+                "field_name": m.field_name,
+                "assigned_drone_id": drone.drone_id,
+                "required_liters": required_l,
+                "refill_stops": refill_stops,
+                "spray_minutes": spray_min,
+                "refill_turnaround_minutes": turnaround_min,
+                "total_mission_minutes": mission_total_min,
+                "projected_post_mission_battery_pct": projected_bat,
+                "requires_mid_queue_recharge": needs_mid_recharge,
+            })
+
+        total_spray_min = round(total_spray_min, 2)
+        total_turnaround_min = round(total_turnaround_min, 2)
+        return {
+            "ready_missions_count": len(queue_entries),
+            "turnaround_minutes_per_refill": turnaround_minutes_per_refill,
+            "total_spray_minutes": total_spray_min,
+            "total_refill_turnaround_minutes": total_turnaround_min,
+            "total_estimated_operation_minutes": round(total_spray_min + total_turnaround_min, 2),
+            "drones_requiring_recharge_during_queue": sorted(drones_needing_recharge),
+            "mission_queue": queue_entries,
+        }
+
 
 
 
