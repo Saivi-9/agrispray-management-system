@@ -555,6 +555,34 @@ class AgriSprayFleetManager:
             "utilization_by_drone": per_drone,
         }
 
+    def chemical_inventory_forecast(self, available_stock_liters: float) -> Dict[str, object]:
+        """Compare available chemical inventory against READY and held pending mission requirements."""
+        if available_stock_liters < 0.0:
+            raise ValueError("available_stock_liters must be non-negative")
+
+        pending = [m for m in self.missions if m.status != "COMPLETED"]
+        ready_liters = round(
+            sum(m.total_pesticide_required_liters for m in pending if m.status == "READY"),
+            2,
+        )
+        held_liters = round(
+            sum(m.total_pesticide_required_liters for m in pending if m.status.startswith("HOLD_")),
+            2,
+        )
+        total_pending_liters = round(sum(m.total_pesticide_required_liters for m in pending), 2)
+        stock = round(float(available_stock_liters), 2)
+        surplus_or_deficit = round(stock - total_pending_liters, 2)
+
+        return {
+            "available_stock_liters": stock,
+            "pending_required_liters": total_pending_liters,
+            "ready_required_liters": ready_liters,
+            "held_required_liters": held_liters,
+            "stock_surplus_or_deficit_liters": surplus_or_deficit,
+            "stock_sufficient_for_ready": stock >= ready_liters,
+            "stock_sufficient_for_all_pending": stock >= total_pending_liters,
+        }
+
 
 
 
