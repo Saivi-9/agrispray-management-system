@@ -545,6 +545,46 @@ def test_drone_utilization_report():
     assert report["utilization_by_drone"]["DRN-U1"]["planned_hectares"] == 16.0
 
 
+def test_chemical_inventory_forecast():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit(drone_id="DRN-S1", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=90.0))
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-S1",
+            field_name="West Block",
+            area_hectares=15.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-S1",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-S2",
+            field_name="Windy Hill",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.5,
+            wind_speed_kmh=26.0,
+            assigned_drone_id="DRN-S1",
+        )
+    )
+
+    partial = mgr.chemical_inventory_forecast(available_stock_liters=40.0)
+    assert partial["ready_required_liters"] == 30.0
+    assert partial["held_required_liters"] == 25.0
+    assert partial["pending_required_liters"] == 55.0
+    assert partial["stock_surplus_or_deficit_liters"] == -15.0
+    assert partial["stock_sufficient_for_ready"] is True
+    assert partial["stock_sufficient_for_all_pending"] is False
+
+    ample = mgr.chemical_inventory_forecast(available_stock_liters=80.0)
+    assert ample["stock_surplus_or_deficit_liters"] == 25.0
+    assert ample["stock_sufficient_for_all_pending"] is True
+
+    with pytest.raises(ValueError):
+        mgr.chemical_inventory_forecast(available_stock_liters=-5.0)
+
+
 
 
 
