@@ -585,6 +585,29 @@ def test_chemical_inventory_forecast():
         mgr.chemical_inventory_forecast(available_stock_liters=-5.0)
 
 
+def test_battery_recharge_schedule():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.battery_recharge_schedule()
+    assert empty["drones_needing_charge_count"] == 0
+    assert empty["total_charge_minutes"] == 0.0
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-C1", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=96.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-C2", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=55.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-C3", model="Agras-T30", tank_capacity_liters=30.0, battery_pct=35.0))
+
+    plan = mgr.battery_recharge_schedule(target_battery_pct=95.0, charge_rate_pct_per_min=2.0)
+    assert plan["drones_needing_charge_count"] == 2
+    assert plan["longest_charge_minutes"] == 30.0
+    assert plan["total_charge_minutes"] == 50.0
+    assert plan["recharge_queue"][0]["drone_id"] == "DRN-C3"
+    assert plan["recharge_queue"][1]["drone_id"] == "DRN-C2"
+
+    with pytest.raises(ValueError):
+        mgr.battery_recharge_schedule(target_battery_pct=0.0)
+    with pytest.raises(ValueError):
+        mgr.battery_recharge_schedule(charge_rate_pct_per_min=0.0)
+
+
 
 
 
