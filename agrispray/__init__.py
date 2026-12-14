@@ -583,6 +583,44 @@ class AgriSprayFleetManager:
             "stock_sufficient_for_all_pending": stock >= total_pending_liters,
         }
 
+    def battery_recharge_schedule(
+        self,
+        target_battery_pct: float = 95.0,
+        charge_rate_pct_per_min: float = 2.0,
+    ) -> Dict[str, object]:
+        """Estimate charging duration per drone needed to reach target_battery_pct."""
+        if target_battery_pct <= 0.0 or target_battery_pct > 100.0:
+            raise ValueError("target_battery_pct must be in (0.0, 100.0]")
+        if charge_rate_pct_per_min <= 0.0:
+            raise ValueError("charge_rate_pct_per_min must be positive")
+
+        schedule: List[Dict[str, object]] = []
+        total_minutes = 0.0
+        longest_minutes = 0.0
+        for drone_id, drone in sorted(self.drones.items()):
+            deficit = round(max(0.0, float(target_battery_pct) - float(drone.battery_pct)), 2)
+            if deficit > 0.0:
+                minutes = round(deficit / float(charge_rate_pct_per_min), 2)
+                total_minutes += minutes
+                if minutes > longest_minutes:
+                    longest_minutes = minutes
+                schedule.append({
+                    "drone_id": drone_id,
+                    "current_battery_pct": drone.battery_pct,
+                    "charge_deficit_pct": deficit,
+                    "estimated_charge_minutes": minutes,
+                })
+
+        schedule.sort(key=lambda item: (-item["estimated_charge_minutes"], item["drone_id"]))
+        return {
+            "target_battery_pct": round(float(target_battery_pct), 2),
+            "charge_rate_pct_per_min": round(float(charge_rate_pct_per_min), 2),
+            "drones_needing_charge_count": len(schedule),
+            "longest_charge_minutes": round(longest_minutes, 2),
+            "total_charge_minutes": round(total_minutes, 2),
+            "recharge_queue": schedule,
+        }
+
 
 
 
