@@ -621,6 +621,49 @@ class AgriSprayFleetManager:
             "recharge_queue": schedule,
         }
 
+    def rebalance_low_battery_missions(self, min_battery_pct: float = 30.0) -> Dict[str, object]:
+        """Reassign HOLD_LOW_BATTERY missions to eligible battery-ready drones when weather-safe."""
+        if min_battery_pct < 30.0 or min_battery_pct > 100.0:
+            raise ValueError("min_battery_pct must be in [30.0, 100.0]")
+
+        low_battery_holds = [m for m in self.missions if m.status == "HOLD_LOW_BATTERY"]
+        reassignments: List[Dict[str, object]] = []
+        unreassigned_ids: List[str] = []
+
+        for m in low_battery_holds:
+            if not m.is_wind_safe or not m.is_thermal_safe:
+                unreassigned_ids.append(m.mission_id)
+                continue
+
+            rec = self.recommend_drone_for_mission(
+                m.area_hectares,
+                m.target_dosage_l_per_ha,
+                min_battery_pct=min_battery_pct,
+            )
+            target_drone_id = rec["recommended_drone_id"]
+            if target_drone_id is None:
+                unreassigned_ids.append(m.mission_id)
+                continue
+
+            previous_drone_id = m.assigned_drone_id
+            reassigned = self.reassign_mission_drone(m.mission_id, str(target_drone_id))
+            reassignments.append({
+                "mission_id": m.mission_id,
+                "from_drone_id": previous_drone_id,
+                "to_drone_id": reassigned["assigned_drone_id"],
+                "status": reassigned["status"],
+                "estimated_refill_stops": reassigned["refill_stops"],
+            })
+
+        return {
+            "min_battery_pct": round(float(min_battery_pct), 2),
+            "evaluated_low_battery_holds": len(low_battery_holds),
+            "reassigned_count": len(reassignments),
+            "unreassigned_count": len(unreassigned_ids),
+            "reassignments": reassignments,
+            "unreassigned_mission_ids": unreassigned_ids,
+        }
+
 
 
 

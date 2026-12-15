@@ -608,6 +608,45 @@ def test_battery_recharge_schedule():
         mgr.battery_recharge_schedule(charge_rate_pct_per_min=0.0)
 
 
+def test_rebalance_low_battery_missions():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.rebalance_low_battery_missions()
+    assert empty["evaluated_low_battery_holds"] == 0
+    assert empty["reassigned_count"] == 0
+    assert empty["unreassigned_count"] == 0
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-R1", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=18.0))
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-R1",
+            field_name="East Orchard",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-R1",
+        )
+    )
+
+    no_ready = mgr.rebalance_low_battery_missions()
+    assert no_ready["evaluated_low_battery_holds"] == 1
+    assert no_ready["reassigned_count"] == 0
+    assert no_ready["unreassigned_mission_ids"] == ["MSN-R1"]
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-R2", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=92.0))
+    rebalanced = mgr.rebalance_low_battery_missions(min_battery_pct=50.0)
+    assert rebalanced["evaluated_low_battery_holds"] == 1
+    assert rebalanced["reassigned_count"] == 1
+    assert rebalanced["unreassigned_count"] == 0
+    assert rebalanced["reassignments"][0]["from_drone_id"] == "DRN-R1"
+    assert rebalanced["reassignments"][0]["to_drone_id"] == "DRN-R2"
+    assert rebalanced["reassignments"][0]["status"] == "READY"
+
+    with pytest.raises(ValueError):
+        mgr.rebalance_low_battery_missions(min_battery_pct=20.0)
+    with pytest.raises(ValueError):
+        mgr.rebalance_low_battery_missions(min_battery_pct=105.0)
+
+
 
 
 
