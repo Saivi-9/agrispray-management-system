@@ -664,6 +664,76 @@ class AgriSprayFleetManager:
             "unreassigned_mission_ids": unreassigned_ids,
         }
 
+    def field_spray_completion_audit(self) -> Dict[str, object]:
+        """Aggregate spray completion progress, area coverage, and holds per field."""
+        grouped: Dict[str, List[SprayMission]] = {}
+        for mission in self.missions:
+            grouped.setdefault(mission.field_name, []).append(mission)
+
+        fields_report: List[Dict[str, object]] = []
+        completed_fields = 0
+        blocked_fields = 0
+        total_planned_ha = 0.0
+        total_completed_ha = 0.0
+
+        for field_name in sorted(grouped.keys()):
+            field_missions = grouped[field_name]
+            total_missions = len(field_missions)
+            completed_missions = sum(1 for m in field_missions if m.status == "COMPLETED")
+            ready_missions = sum(1 for m in field_missions if m.status == "READY")
+            hold_missions = sum(1 for m in field_missions if m.status.startswith("HOLD_"))
+
+            planned_ha = round(sum(m.area_hectares for m in field_missions), 2)
+            completed_ha = round(
+                sum(m.area_hectares for m in field_missions if m.status == "COMPLETED"),
+                2,
+            )
+            planned_liters = round(
+                sum(m.total_pesticide_required_liters for m in field_missions),
+                2,
+            )
+            actual_liters = round(
+                sum(m.actual_liters_dispensed for m in field_missions if m.actual_liters_dispensed is not None),
+                2,
+            )
+            area_completion_pct = round((completed_ha / planned_ha) * 100.0, 2) if planned_ha > 0 else 0.0
+
+            if completed_missions == total_missions:
+                field_status = "COMPLETED"
+                completed_fields += 1
+            elif hold_missions > 0 and ready_missions == 0:
+                field_status = "BLOCKED"
+                blocked_fields += 1
+            elif completed_missions > 0:
+                field_status = "IN_PROGRESS"
+            else:
+                field_status = "PENDING"
+
+            total_planned_ha += planned_ha
+            total_completed_ha += completed_ha
+            fields_report.append({
+                "field_name": field_name,
+                "field_status": field_status,
+                "total_missions": total_missions,
+                "completed_missions": completed_missions,
+                "ready_missions": ready_missions,
+                "hold_missions": hold_missions,
+                "planned_area_hectares": planned_ha,
+                "completed_area_hectares": completed_ha,
+                "area_completion_pct": area_completion_pct,
+                "planned_pesticide_liters": planned_liters,
+                "actual_liters_dispensed": actual_liters,
+            })
+
+        overall_pct = round((total_completed_ha / total_planned_ha) * 100.0, 2) if total_planned_ha > 0 else 0.0
+        return {
+            "total_fields": len(fields_report),
+            "completed_fields_count": completed_fields,
+            "blocked_fields_count": blocked_fields,
+            "overall_area_completion_pct": overall_pct,
+            "fields": fields_report,
+        }
+
 
 
 

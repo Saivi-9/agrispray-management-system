@@ -647,6 +647,79 @@ def test_rebalance_low_battery_missions():
         mgr.rebalance_low_battery_missions(min_battery_pct=105.0)
 
 
+def test_field_spray_completion_audit():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.field_spray_completion_audit()
+    assert empty["total_fields"] == 0
+    assert empty["completed_fields_count"] == 0
+    assert empty["blocked_fields_count"] == 0
+    assert empty["overall_area_completion_pct"] == 0.0
+    assert empty["fields"] == []
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-F1", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=95.0))
+    mgr.register_drone(DroneUnit(drone_id="DRN-F2", model="Agras-T20", tank_capacity_liters=20.0, battery_pct=15.0))
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-FA1",
+            field_name="Alpha Ridge",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-F1",
+        )
+    )
+    mgr.complete_mission("MSN-FA1", actual_liters_dispensed=20.0, battery_drain_pct=15.0)
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-FB1",
+            field_name="Beta Valley",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-F1",
+        )
+    )
+    mgr.complete_mission("MSN-FB1", actual_liters_dispensed=19.5, battery_drain_pct=10.0)
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-FB2",
+            field_name="Beta Valley",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-F1",
+        )
+    )
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-FC1",
+            field_name="Gamma Flats",
+            area_hectares=20.0,
+            target_dosage_l_per_ha=1.5,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-F2",
+        )
+    )
+
+    audit = mgr.field_spray_completion_audit()
+    assert audit["total_fields"] == 3
+    assert audit["completed_fields_count"] == 1
+    assert audit["blocked_fields_count"] == 1
+    assert audit["overall_area_completion_pct"] == 40.0
+
+    by_name = {f["field_name"]: f for f in audit["fields"]}
+    assert by_name["Alpha Ridge"]["field_status"] == "COMPLETED"
+    assert by_name["Alpha Ridge"]["area_completion_pct"] == 100.0
+    assert by_name["Beta Valley"]["field_status"] == "IN_PROGRESS"
+    assert by_name["Beta Valley"]["area_completion_pct"] == 50.0
+    assert by_name["Beta Valley"]["total_missions"] == 2
+    assert by_name["Gamma Flats"]["field_status"] == "BLOCKED"
+    assert by_name["Gamma Flats"]["hold_missions"] == 1
+
+
 
 
 
