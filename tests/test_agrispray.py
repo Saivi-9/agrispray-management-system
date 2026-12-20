@@ -720,6 +720,76 @@ def test_field_spray_completion_audit():
     assert by_name["Gamma Flats"]["hold_missions"] == 1
 
 
+def test_mission_wind_safety_margin_report():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.mission_wind_safety_margin_report()
+    assert empty["total_active_missions"] == 0
+    assert empty["safe_count"] == 0
+    assert empty["caution_count"] == 0
+    assert empty["breached_count"] == 0
+    assert empty["min_margin_kmh"] is None
+    assert empty["missions"] == []
+
+    mgr.register_drone(DroneUnit(drone_id="DRN-W1", model="Agras-T40", tank_capacity_liters=40.0, battery_pct=95.0))
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-W-DONE",
+            field_name="Done Field",
+            area_hectares=5.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-W1",
+        )
+    )
+    mgr.complete_mission("MSN-W-DONE", actual_liters_dispensed=10.0, battery_drain_pct=10.0)
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-W-SAFE",
+            field_name="Calm Meadow",
+            area_hectares=8.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=12.0,
+            assigned_drone_id="DRN-W1",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-W-CAUT",
+            field_name="Breezy Slope",
+            area_hectares=8.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=20.0,
+            assigned_drone_id="DRN-W1",
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-W-BRCH",
+            field_name="Gale Ridge",
+            area_hectares=8.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=26.5,
+            assigned_drone_id="DRN-W1",
+        )
+    )
+
+    report = mgr.mission_wind_safety_margin_report(max_safe_wind_kmh=22.0, caution_margin_kmh=3.0)
+    assert report["total_active_missions"] == 3
+    assert report["safe_count"] == 1
+    assert report["caution_count"] == 1
+    assert report["breached_count"] == 1
+    assert report["min_margin_kmh"] == -4.5
+    assert [m["mission_id"] for m in report["missions"]] == ["MSN-W-BRCH", "MSN-W-CAUT", "MSN-W-SAFE"]
+    assert [m["wind_risk_level"] for m in report["missions"]] == ["BREACHED", "CAUTION", "SAFE"]
+
+    with pytest.raises(ValueError):
+        mgr.mission_wind_safety_margin_report(max_safe_wind_kmh=0.0)
+    with pytest.raises(ValueError):
+        mgr.mission_wind_safety_margin_report(caution_margin_kmh=-1.0)
+
+
 
 
 
