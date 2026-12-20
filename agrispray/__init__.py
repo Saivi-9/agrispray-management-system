@@ -734,6 +734,60 @@ class AgriSprayFleetManager:
             "fields": fields_report,
         }
 
+    def mission_wind_safety_margin_report(
+        self,
+        max_safe_wind_kmh: float = 22.0,
+        caution_margin_kmh: float = 3.0,
+    ) -> Dict[str, object]:
+        """Evaluate wind safety margins across active missions to flag drift risk early."""
+        if max_safe_wind_kmh <= 0.0:
+            raise ValueError("max_safe_wind_kmh must be positive")
+        if caution_margin_kmh < 0.0:
+            raise ValueError("caution_margin_kmh must be non-negative")
+
+        safe_count = 0
+        caution_count = 0
+        breached_count = 0
+        entries: List[Dict[str, object]] = []
+
+        for m in self.missions:
+            if m.status == "COMPLETED":
+                continue
+            margin = round(float(max_safe_wind_kmh) - float(m.wind_speed_kmh), 2)
+            if margin < 0.0:
+                risk_level = "BREACHED"
+                breached_count += 1
+            elif margin <= caution_margin_kmh:
+                risk_level = "CAUTION"
+                caution_count += 1
+            else:
+                risk_level = "SAFE"
+                safe_count += 1
+
+            entries.append({
+                "mission_id": m.mission_id,
+                "field_name": m.field_name,
+                "assigned_drone_id": m.assigned_drone_id,
+                "status": m.status,
+                "wind_speed_kmh": round(float(m.wind_speed_kmh), 2),
+                "wind_margin_kmh": margin,
+                "wind_risk_level": risk_level,
+            })
+
+        entries.sort(key=lambda item: (item["wind_margin_kmh"], item["mission_id"]))
+        min_margin = entries[0]["wind_margin_kmh"] if entries else None
+
+        return {
+            "max_safe_wind_kmh": round(float(max_safe_wind_kmh), 2),
+            "caution_margin_kmh": round(float(caution_margin_kmh), 2),
+            "total_active_missions": len(entries),
+            "safe_count": safe_count,
+            "caution_count": caution_count,
+            "breached_count": breached_count,
+            "min_margin_kmh": min_margin,
+            "missions": entries,
+        }
+
 
 
 
