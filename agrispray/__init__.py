@@ -788,6 +788,76 @@ class AgriSprayFleetManager:
             "missions": entries,
         }
 
+    def mission_thermal_evaporation_risk_report(
+        self,
+        max_safe_temp_c: float = 35.0,
+        min_safe_humidity_pct: float = 25.0,
+        temp_caution_margin_c: float = 3.0,
+        humidity_caution_margin_pct: float = 5.0,
+    ) -> Dict[str, object]:
+        """Evaluate thermal and humidity evaporation risk across active spraying missions."""
+        if not (0.0 <= min_safe_humidity_pct <= 100.0):
+            raise ValueError("min_safe_humidity_pct must be between 0 and 100")
+        if temp_caution_margin_c < 0.0 or humidity_caution_margin_pct < 0.0:
+            raise ValueError("caution margins must be non-negative")
+
+        severity_order = {"BREACHED": 0, "CAUTION": 1, "SAFE": 2}
+        safe_count = 0
+        caution_count = 0
+        breached_count = 0
+        entries: List[Dict[str, object]] = []
+
+        for m in self.missions:
+            if m.status == "COMPLETED":
+                continue
+            temp_margin = round(float(max_safe_temp_c) - float(m.ambient_temp_c), 2)
+            humidity_margin = round(float(m.relative_humidity_pct) - float(min_safe_humidity_pct), 2)
+
+            if temp_margin < 0.0 or humidity_margin < 0.0:
+                risk_level = "BREACHED"
+                breached_count += 1
+            elif temp_margin <= temp_caution_margin_c or humidity_margin <= humidity_caution_margin_pct:
+                risk_level = "CAUTION"
+                caution_count += 1
+            else:
+                risk_level = "SAFE"
+                safe_count += 1
+
+            entries.append({
+                "mission_id": m.mission_id,
+                "field_name": m.field_name,
+                "assigned_drone_id": m.assigned_drone_id,
+                "status": m.status,
+                "ambient_temp_c": round(float(m.ambient_temp_c), 2),
+                "relative_humidity_pct": round(float(m.relative_humidity_pct), 2),
+                "temp_margin_c": temp_margin,
+                "humidity_margin_pct": humidity_margin,
+                "thermal_risk_level": risk_level,
+            })
+
+        entries.sort(
+            key=lambda item: (
+                severity_order[item["thermal_risk_level"]],
+                item["temp_margin_c"],
+                item["humidity_margin_pct"],
+                item["mission_id"],
+            )
+        )
+        min_temp_margin = min((item["temp_margin_c"] for item in entries), default=None)
+        min_humidity_margin = min((item["humidity_margin_pct"] for item in entries), default=None)
+
+        return {
+            "max_safe_temp_c": round(float(max_safe_temp_c), 2),
+            "min_safe_humidity_pct": round(float(min_safe_humidity_pct), 2),
+            "total_active_missions": len(entries),
+            "safe_count": safe_count,
+            "caution_count": caution_count,
+            "breached_count": breached_count,
+            "min_temp_margin_c": min_temp_margin,
+            "min_humidity_margin_pct": min_humidity_margin,
+            "missions": entries,
+        }
+
 
 
 
