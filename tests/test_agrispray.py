@@ -790,6 +790,68 @@ def test_mission_wind_safety_margin_report():
         mgr.mission_wind_safety_margin_report(caution_margin_kmh=-1.0)
 
 
+def test_mission_thermal_evaporation_risk_report():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit("DRN-T1", "Agras T40", tank_capacity_liters=40.0, battery_pct=90.0))
+
+    empty = mgr.mission_thermal_evaporation_risk_report()
+    assert empty["total_active_missions"] == 0
+    assert empty["min_temp_margin_c"] is None
+    assert empty["min_humidity_margin_pct"] is None
+
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-T-SAFE",
+            field_name="Morning Orchard",
+            area_hectares=6.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-T1",
+            ambient_temp_c=24.0,
+            relative_humidity_pct=60.0,
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-T-CAUT",
+            field_name="Midday Valley",
+            area_hectares=6.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-T1",
+            ambient_temp_c=33.0,
+            relative_humidity_pct=40.0,
+        )
+    )
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-T-BRCH",
+            field_name="Arid Plateau",
+            area_hectares=6.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=10.0,
+            assigned_drone_id="DRN-T1",
+            ambient_temp_c=37.5,
+            relative_humidity_pct=20.0,
+        )
+    )
+
+    report = mgr.mission_thermal_evaporation_risk_report()
+    assert report["total_active_missions"] == 3
+    assert report["safe_count"] == 1
+    assert report["caution_count"] == 1
+    assert report["breached_count"] == 1
+    assert report["min_temp_margin_c"] == -2.5
+    assert report["min_humidity_margin_pct"] == -5.0
+    assert [m["mission_id"] for m in report["missions"]] == ["MSN-T-BRCH", "MSN-T-CAUT", "MSN-T-SAFE"]
+    assert [m["thermal_risk_level"] for m in report["missions"]] == ["BREACHED", "CAUTION", "SAFE"]
+
+    with pytest.raises(ValueError):
+        mgr.mission_thermal_evaporation_risk_report(min_safe_humidity_pct=110.0)
+    with pytest.raises(ValueError):
+        mgr.mission_thermal_evaporation_risk_report(temp_caution_margin_c=-1.0)
+
+
 
 
 
