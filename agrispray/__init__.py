@@ -858,6 +858,77 @@ class AgriSprayFleetManager:
             "missions": entries,
         }
 
+    def mission_battery_endurance_audit(
+        self,
+        drain_pct_per_hectare: float = 1.8,
+        min_reserve_battery_pct: float = 20.0,
+        tight_margin_pct: float = 10.0,
+    ) -> Dict[str, object]:
+        """Audit whether each active mission has sufficient drone battery endurance above reserve."""
+        if drain_pct_per_hectare <= 0.0:
+            raise ValueError("drain_pct_per_hectare must be positive")
+        if not (0.0 <= min_reserve_battery_pct <= 100.0):
+            raise ValueError("min_reserve_battery_pct must be between 0 and 100")
+        if tight_margin_pct < 0.0:
+            raise ValueError("tight_margin_pct must be non-negative")
+
+        severity_order = {"RECHARGE_REQUIRED": 0, "TIGHT_MARGIN": 1, "SUFFICIENT": 2}
+        sufficient_count = 0
+        tight_margin_count = 0
+        recharge_required_count = 0
+        entries: List[Dict[str, object]] = []
+
+        for m in self.missions:
+            if m.status == "COMPLETED":
+                continue
+            drone = self.drones[m.assigned_drone_id]
+            estimated_drain = round(float(m.area_hectares) * float(drain_pct_per_hectare), 2)
+            projected_post = round(float(drone.battery_pct) - estimated_drain, 2)
+            margin_pct = round(projected_post - float(min_reserve_battery_pct), 2)
+
+            if margin_pct < 0.0:
+                endurance_status = "RECHARGE_REQUIRED"
+                recharge_required_count += 1
+            elif margin_pct <= tight_margin_pct:
+                endurance_status = "TIGHT_MARGIN"
+                tight_margin_count += 1
+            else:
+                endurance_status = "SUFFICIENT"
+                sufficient_count += 1
+
+            entries.append({
+                "mission_id": m.mission_id,
+                "field_name": m.field_name,
+                "assigned_drone_id": m.assigned_drone_id,
+                "status": m.status,
+                "current_battery_pct": round(float(drone.battery_pct), 2),
+                "estimated_drain_pct": estimated_drain,
+                "projected_post_mission_battery_pct": projected_post,
+                "battery_margin_pct": margin_pct,
+                "endurance_status": endurance_status,
+            })
+
+        entries.sort(
+            key=lambda item: (
+                severity_order[item["endurance_status"]],
+                item["battery_margin_pct"],
+                item["mission_id"],
+            )
+        )
+        min_margin = min((item["battery_margin_pct"] for item in entries), default=None)
+
+        return {
+            "drain_pct_per_hectare": round(float(drain_pct_per_hectare), 2),
+            "min_reserve_battery_pct": round(float(min_reserve_battery_pct), 2),
+            "tight_margin_pct": round(float(tight_margin_pct), 2),
+            "total_active_missions": len(entries),
+            "sufficient_count": sufficient_count,
+            "tight_margin_count": tight_margin_count,
+            "recharge_required_count": recharge_required_count,
+            "min_battery_margin_pct": min_margin,
+            "missions": entries,
+        }
+
 
 
 
