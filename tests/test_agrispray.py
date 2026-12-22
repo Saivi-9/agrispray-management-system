@@ -852,6 +852,81 @@ def test_mission_thermal_evaporation_risk_report():
         mgr.mission_thermal_evaporation_risk_report(temp_caution_margin_c=-1.0)
 
 
+def test_mission_battery_endurance_audit():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit("DRN-B1", "Agras T40", tank_capacity_liters=40.0, battery_pct=90.0))
+    mgr.register_drone(DroneUnit("DRN-B2", "Agras T20", tank_capacity_liters=20.0, battery_pct=45.0))
+
+    empty = mgr.mission_battery_endurance_audit()
+    assert empty["total_active_missions"] == 0
+    assert empty["sufficient_count"] == 0
+    assert empty["tight_margin_count"] == 0
+    assert empty["recharge_required_count"] == 0
+    assert empty["min_battery_margin_pct"] is None
+
+    # DRN-B1: 90 - 10*1.8 = 72%, margin above 20% reserve = +52.0 (SUFFICIENT)
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-B-SUFF",
+            field_name="East Vineyard",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-B1",
+        )
+    )
+    # DRN-B2: 45 - 10*1.8 = 27%, margin above 20% reserve = +7.0 (TIGHT_MARGIN)
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-B-TIGHT",
+            field_name="West Meadow",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-B2",
+        )
+    )
+    # DRN-B2: 45 - 20*1.8 = 9%, margin above 20% reserve = -11.0 (RECHARGE_REQUIRED)
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-B-RECH",
+            field_name="South Ridge",
+            area_hectares=20.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-B2",
+        )
+    )
+
+    audit = mgr.mission_battery_endurance_audit()
+    assert audit["total_active_missions"] == 3
+    assert audit["sufficient_count"] == 1
+    assert audit["tight_margin_count"] == 1
+    assert audit["recharge_required_count"] == 1
+    assert audit["min_battery_margin_pct"] == -11.0
+    assert [m["mission_id"] for m in audit["missions"]] == ["MSN-B-RECH", "MSN-B-TIGHT", "MSN-B-SUFF"]
+    assert [m["endurance_status"] for m in audit["missions"]] == [
+        "RECHARGE_REQUIRED",
+        "TIGHT_MARGIN",
+        "SUFFICIENT",
+    ]
+    assert audit["missions"][0]["projected_post_mission_battery_pct"] == 9.0
+    assert audit["missions"][1]["battery_margin_pct"] == 7.0
+
+    # Completed missions should be excluded
+    mgr.complete_mission("MSN-B-SUFF")
+    audit_after = mgr.mission_battery_endurance_audit()
+    assert audit_after["total_active_missions"] == 2
+    assert audit_after["sufficient_count"] == 0
+
+    with pytest.raises(ValueError):
+        mgr.mission_battery_endurance_audit(drain_pct_per_hectare=0.0)
+    with pytest.raises(ValueError):
+        mgr.mission_battery_endurance_audit(min_reserve_battery_pct=120.0)
+    with pytest.raises(ValueError):
+        mgr.mission_battery_endurance_audit(tight_margin_pct=-1.0)
+
+
 
 
 
