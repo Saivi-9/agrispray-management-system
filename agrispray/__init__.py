@@ -3,6 +3,7 @@ AgriSpray Management System — Intelligent Drone Pesticide & Mission Telemetry 
 """
 
 from dataclasses import dataclass, field
+import math
 from typing import List, Dict, Optional
 
 
@@ -926,6 +927,64 @@ class AgriSprayFleetManager:
             "tight_margin_count": tight_margin_count,
             "recharge_required_count": recharge_required_count,
             "min_battery_margin_pct": min_margin,
+            "missions": entries,
+        }
+
+    def mission_tank_refill_schedule(
+        self,
+        safety_buffer_pct: float = 10.0,
+    ) -> Dict[str, object]:
+        """Compute sortie counts and tank refill stops required per active spraying mission."""
+        if not (0.0 <= safety_buffer_pct < 100.0):
+            raise ValueError("safety_buffer_pct must be in [0, 100)")
+
+        usable_fraction = 1.0 - (float(safety_buffer_pct) / 100.0)
+        single_sortie_count = 0
+        multi_sortie_count = 0
+        total_refill_stops = 0
+        entries: List[Dict[str, object]] = []
+
+        for m in self.missions:
+            if m.status == "COMPLETED":
+                continue
+            drone = self.drones[m.assigned_drone_id]
+            usable_tank_l = round(float(drone.tank_capacity_liters) * usable_fraction, 2)
+            required_l = m.total_pesticide_required_liters
+            sorties = max(1, math.ceil(required_l / usable_tank_l))
+            refill_stops = max(0, sorties - 1)
+            total_refill_stops += refill_stops
+
+            if sorties == 1:
+                tier = "SINGLE_SORTIE"
+                single_sortie_count += 1
+            elif sorties <= 3:
+                tier = "MULTI_SORTIE"
+                multi_sortie_count += 1
+            else:
+                tier = "HIGH_SORTIE_LOAD"
+                multi_sortie_count += 1
+
+            entries.append({
+                "mission_id": m.mission_id,
+                "field_name": m.field_name,
+                "assigned_drone_id": m.assigned_drone_id,
+                "status": m.status,
+                "required_liters": required_l,
+                "usable_tank_liters": usable_tank_l,
+                "sorties_required": sorties,
+                "refill_stops": refill_stops,
+                "single_sortie_feasible": sorties == 1,
+                "refill_tier": tier,
+            })
+
+        entries.sort(key=lambda item: (-item["refill_stops"], item["mission_id"]))
+
+        return {
+            "safety_buffer_pct": round(float(safety_buffer_pct), 2),
+            "total_active_missions": len(entries),
+            "single_sortie_count": single_sortie_count,
+            "multi_sortie_count": multi_sortie_count,
+            "total_refill_stops": total_refill_stops,
             "missions": entries,
         }
 
