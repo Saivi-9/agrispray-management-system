@@ -927,6 +927,68 @@ def test_mission_battery_endurance_audit():
         mgr.mission_battery_endurance_audit(tight_margin_pct=-1.0)
 
 
+def test_mission_tank_refill_schedule():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit("DRN-R1", "Agras T40", tank_capacity_liters=40.0, battery_pct=95.0))
+    mgr.register_drone(DroneUnit("DRN-R2", "Agras T20", tank_capacity_liters=20.0, battery_pct=90.0))
+
+    empty = mgr.mission_tank_refill_schedule()
+    assert empty["total_active_missions"] == 0
+    assert empty["total_refill_stops"] == 0
+    assert empty["missions"] == []
+
+    # 10% buffer -> DRN-R1 usable = 36L; required = 30L -> 1 sortie (0 refills)
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-R-ONE",
+            field_name="North Plot",
+            area_hectares=10.0,
+            target_dosage_l_per_ha=3.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-R1",
+        )
+    )
+    # 10% buffer -> DRN-R2 usable = 18L; required = 45L -> 3 sorties (2 refills)
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-R-MULTI",
+            field_name="Central Orchard",
+            area_hectares=15.0,
+            target_dosage_l_per_ha=3.0,
+            wind_speed_kmh=9.0,
+            assigned_drone_id="DRN-R2",
+        )
+    )
+    # Completed mission excluded
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-R-DONE",
+            field_name="Finished Terrace",
+            area_hectares=20.0,
+            target_dosage_l_per_ha=3.0,
+            wind_speed_kmh=9.0,
+            assigned_drone_id="DRN-R2",
+        )
+    )
+    mgr.complete_mission("MSN-R-DONE")
+
+    schedule = mgr.mission_tank_refill_schedule(safety_buffer_pct=10.0)
+    assert schedule["total_active_missions"] == 2
+    assert schedule["single_sortie_count"] == 1
+    assert schedule["multi_sortie_count"] == 1
+    assert schedule["total_refill_stops"] == 2
+    assert [m["mission_id"] for m in schedule["missions"]] == ["MSN-R-MULTI", "MSN-R-ONE"]
+    assert schedule["missions"][0]["sorties_required"] == 3
+    assert schedule["missions"][0]["refill_tier"] == "MULTI_SORTIE"
+    assert schedule["missions"][1]["single_sortie_feasible"] is True
+    assert schedule["missions"][1]["refill_tier"] == "SINGLE_SORTIE"
+
+    with pytest.raises(ValueError):
+        mgr.mission_tank_refill_schedule(safety_buffer_pct=-1.0)
+    with pytest.raises(ValueError):
+        mgr.mission_tank_refill_schedule(safety_buffer_pct=100.0)
+
+
 
 
 
