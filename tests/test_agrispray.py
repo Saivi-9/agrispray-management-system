@@ -989,6 +989,70 @@ def test_mission_tank_refill_schedule():
         mgr.mission_tank_refill_schedule(safety_buffer_pct=100.0)
 
 
+def test_mission_spray_swath_coverage_report():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(
+        DroneUnit("DRN-SW1", "Agras T40", tank_capacity_liters=40.0, battery_pct=95.0, flow_rate_l_per_min=4.0, swath_width_m=10.0)
+    )
+    mgr.register_drone(
+        DroneUnit("DRN-SW2", "Agras T20", tank_capacity_liters=20.0, battery_pct=90.0, flow_rate_l_per_min=2.0, swath_width_m=5.0)
+    )
+
+    empty = mgr.mission_spray_swath_coverage_report()
+    assert empty["total_active_missions"] == 0
+    assert empty["total_pass_distance_km"] == 0.0
+    assert empty["fleet_hectares_per_hour"] == 0.0
+
+    # 10% overlap -> DRN-SW1 effective swath = 9.0m, 9 ha -> 10.0 km, 27L @ 4 L/min = 6.75 min -> 80.0 ha/hr
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-SW-1",
+            field_name="Wide Plain",
+            area_hectares=9.0,
+            target_dosage_l_per_ha=3.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-SW1",
+        )
+    )
+    # 10% overlap -> DRN-SW2 effective swath = 4.5m, 9 ha -> 20.0 km, 27L @ 2 L/min = 13.5 min -> 40.0 ha/hr
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-SW-2",
+            field_name="Narrow Strip",
+            area_hectares=9.0,
+            target_dosage_l_per_ha=3.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-SW2",
+        )
+    )
+    # Completed mission excluded
+    mgr.schedule_mission(
+        SprayMission(
+            mission_id="MSN-SW-DONE",
+            field_name="Done Block",
+            area_hectares=5.0,
+            target_dosage_l_per_ha=2.0,
+            wind_speed_kmh=8.0,
+            assigned_drone_id="DRN-SW1",
+        )
+    )
+    mgr.complete_mission("MSN-SW-DONE")
+
+    report = mgr.mission_spray_swath_coverage_report(overlap_pct=10.0)
+    assert report["total_active_missions"] == 2
+    assert report["total_pass_distance_km"] == 30.0
+    assert report["total_spray_minutes"] == 20.25
+    assert report["fleet_hectares_per_hour"] == 53.33
+    assert [m["mission_id"] for m in report["missions"]] == ["MSN-SW-2", "MSN-SW-1"]
+    assert report["missions"][0]["effective_swath_m"] == 4.5
+    assert report["missions"][1]["hectares_per_hour"] == 80.0
+
+    with pytest.raises(ValueError):
+        mgr.mission_spray_swath_coverage_report(overlap_pct=-1.0)
+    with pytest.raises(ValueError):
+        mgr.mission_spray_swath_coverage_report(overlap_pct=50.0)
+
+
 
 
 

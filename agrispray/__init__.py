@@ -988,6 +988,64 @@ class AgriSprayFleetManager:
             "missions": entries,
         }
 
+    def mission_spray_swath_coverage_report(
+        self,
+        overlap_pct: float = 10.0,
+    ) -> Dict[str, object]:
+        """Compute effective swath width, pass length, spray minutes, and field throughput per active mission."""
+        if not (0.0 <= overlap_pct < 50.0):
+            raise ValueError("overlap_pct must be in [0.0, 50.0)")
+
+        overlap_factor = 1.0 - (float(overlap_pct) / 100.0)
+        entries: List[Dict[str, object]] = []
+        total_pass_km = 0.0
+        total_spray_min = 0.0
+        total_area_ha = 0.0
+
+        for m in self.missions:
+            if m.status == "COMPLETED":
+                continue
+            drone = self.drones[m.assigned_drone_id]
+            effective_swath_m = round(float(drone.swath_width_m) * overlap_factor, 2)
+            # 1 hectare = 10,000 m^2 -> linear pass distance (km) = (area_ha * 10000 / effective_swath_m) / 1000
+            pass_distance_km = round((float(m.area_hectares) * 10.0) / max(effective_swath_m, 0.1), 2)
+            required_l = m.total_pesticide_required_liters
+            spray_minutes = round(required_l / max(float(drone.flow_rate_l_per_min), 0.1), 2)
+            hectares_per_hour = (
+                round((float(m.area_hectares) / spray_minutes) * 60.0, 2)
+                if spray_minutes > 0.0
+                else 0.0
+            )
+
+            total_pass_km += pass_distance_km
+            total_spray_min += spray_minutes
+            total_area_ha += float(m.area_hectares)
+            entries.append({
+                "mission_id": m.mission_id,
+                "field_name": m.field_name,
+                "assigned_drone_id": m.assigned_drone_id,
+                "area_hectares": round(float(m.area_hectares), 2),
+                "effective_swath_m": effective_swath_m,
+                "pass_distance_km": pass_distance_km,
+                "estimated_spray_minutes": spray_minutes,
+                "hectares_per_hour": hectares_per_hour,
+            })
+
+        entries.sort(key=lambda item: (-item["pass_distance_km"], item["mission_id"]))
+        overall_ha_per_hr = (
+            round((total_area_ha / total_spray_min) * 60.0, 2)
+            if total_spray_min > 0.0
+            else 0.0
+        )
+        return {
+            "overlap_pct": round(float(overlap_pct), 2),
+            "total_active_missions": len(entries),
+            "total_pass_distance_km": round(total_pass_km, 2),
+            "total_spray_minutes": round(total_spray_min, 2),
+            "fleet_hectares_per_hour": overall_ha_per_hr,
+            "missions": entries,
+        }
+
 
 
 
