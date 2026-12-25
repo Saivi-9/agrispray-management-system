@@ -1046,6 +1046,54 @@ class AgriSprayFleetManager:
             "missions": entries,
         }
 
+    def fleet_dispatch_readiness_scorecard(self) -> Dict[str, object]:
+        """Summarize fleet dispatch readiness %, hold breakdown by reason, and active vs idle drone capacity."""
+        total_missions = len(self.missions)
+        ready_missions = sum(1 for m in self.missions if m.status == "READY")
+        completed_missions = sum(1 for m in self.missions if m.status == "COMPLETED")
+        wind_holds = sum(1 for m in self.missions if m.status == "HOLD_HIGH_WIND")
+        thermal_holds = sum(1 for m in self.missions if m.status == "HOLD_THERMAL_EVAPORATION")
+        battery_holds = sum(1 for m in self.missions if m.status == "HOLD_LOW_BATTERY")
+        active_missions = total_missions - completed_missions
+
+        ready_ratio_pct = (
+            round((ready_missions / active_missions) * 100.0, 2)
+            if active_missions > 0
+            else 0.0
+        )
+
+        active_drone_ids = {
+            m.assigned_drone_id for m in self.missions if m.status != "COMPLETED"
+        }
+        registered_drones = len(self.drones)
+        idle_drones_count = sum(1 for did in self.drones if did not in active_drone_ids)
+
+        if active_missions == 0:
+            tier = "EMPTY"
+        elif ready_ratio_pct == 100.0:
+            tier = "OPTIMAL"
+        elif ready_missions > 0:
+            tier = "CONSTRAINED"
+        else:
+            tier = "GROUNDED"
+
+        return {
+            "registered_drones": registered_drones,
+            "active_drones_count": len(active_drone_ids),
+            "idle_drones_count": idle_drones_count,
+            "total_missions": total_missions,
+            "active_missions": active_missions,
+            "ready_missions": ready_missions,
+            "completed_missions": completed_missions,
+            "hold_breakdown": {
+                "wind": wind_holds,
+                "thermal": thermal_holds,
+                "low_battery": battery_holds,
+            },
+            "ready_ratio_pct": ready_ratio_pct,
+            "dispatch_readiness_tier": tier,
+        }
+
 
 
 
