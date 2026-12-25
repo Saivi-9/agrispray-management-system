@@ -1053,6 +1053,49 @@ def test_mission_spray_swath_coverage_report():
         mgr.mission_spray_swath_coverage_report(overlap_pct=50.0)
 
 
+def test_fleet_dispatch_readiness_scorecard():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.fleet_dispatch_readiness_scorecard()
+    assert empty["active_missions"] == 0
+    assert empty["ready_ratio_pct"] == 0.0
+    assert empty["dispatch_readiness_tier"] == "EMPTY"
+
+    mgr.register_drone(DroneUnit("DRN-D1", "Agras T40", tank_capacity_liters=40.0, battery_pct=92.0))
+    mgr.register_drone(DroneUnit("DRN-D2", "Agras T20", tank_capacity_liters=20.0, battery_pct=18.0))
+    mgr.register_drone(DroneUnit("DRN-D3", "Agras T30", tank_capacity_liters=30.0, battery_pct=88.0))
+
+    mgr.schedule_mission(
+        SprayMission("MSN-D1", "North Plot", 10.0, 2.0, wind_speed_kmh=10.0, assigned_drone_id="DRN-D1")
+    )
+    optimal = mgr.fleet_dispatch_readiness_scorecard()
+    assert optimal["ready_ratio_pct"] == 100.0
+    assert optimal["dispatch_readiness_tier"] == "OPTIMAL"
+    assert optimal["active_drones_count"] == 1
+    assert optimal["idle_drones_count"] == 2
+
+    mgr.schedule_mission(
+        SprayMission("MSN-D2", "Wind Ridge", 10.0, 2.0, wind_speed_kmh=28.0, assigned_drone_id="DRN-D1")
+    )
+    mgr.schedule_mission(
+        SprayMission("MSN-D3", "Hot Valley", 10.0, 2.0, wind_speed_kmh=10.0, assigned_drone_id="DRN-D1", ambient_temp_c=38.0)
+    )
+    mgr.schedule_mission(
+        SprayMission("MSN-D4", "South Block", 10.0, 2.0, wind_speed_kmh=10.0, assigned_drone_id="DRN-D2")
+    )
+    constrained = mgr.fleet_dispatch_readiness_scorecard()
+    assert constrained["active_missions"] == 4
+    assert constrained["ready_missions"] == 1
+    assert constrained["ready_ratio_pct"] == 25.0
+    assert constrained["hold_breakdown"] == {"wind": 1, "thermal": 1, "low_battery": 1}
+    assert constrained["dispatch_readiness_tier"] == "CONSTRAINED"
+
+    mgr.complete_mission("MSN-D1")
+    grounded = mgr.fleet_dispatch_readiness_scorecard()
+    assert grounded["ready_missions"] == 0
+    assert grounded["ready_ratio_pct"] == 0.0
+    assert grounded["dispatch_readiness_tier"] == "GROUNDED"
+
+
 
 
 
