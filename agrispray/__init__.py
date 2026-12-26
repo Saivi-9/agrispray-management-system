@@ -1094,6 +1094,75 @@ class AgriSprayFleetManager:
             "dispatch_readiness_tier": tier,
         }
 
+    def fleet_chemical_inventory_forecast(
+        self,
+        available_stock_liters: Optional[float] = None,
+    ) -> Dict[str, object]:
+        """Forecast total chemical demand across active missions and evaluate optional stock coverage."""
+        if available_stock_liters is not None and float(available_stock_liters) < 0.0:
+            raise ValueError("available_stock_liters must be non-negative")
+
+        active_missions = [m for m in self.missions if m.status != "COMPLETED"]
+        ready_missions = [m for m in active_missions if m.status == "READY"]
+        hold_missions = [m for m in active_missions if m.status != "READY"]
+
+        total_required = round(sum(m.total_pesticide_required_liters for m in active_missions), 2)
+        ready_required = round(sum(m.total_pesticide_required_liters for m in ready_missions), 2)
+        held_required = round(sum(m.total_pesticide_required_liters for m in hold_missions), 2)
+
+        if not active_missions:
+            return {
+                "active_missions_count": 0,
+                "total_required_liters": 0.0,
+                "ready_required_liters": 0.0,
+                "held_required_liters": 0.0,
+                "available_stock_liters": (
+                    round(float(available_stock_liters), 2)
+                    if available_stock_liters is not None
+                    else None
+                ),
+                "shortfall_liters": 0.0,
+                "coverage_ratio_pct": 100.0,
+                "inventory_status": "EMPTY",
+            }
+
+        if available_stock_liters is None:
+            return {
+                "active_missions_count": len(active_missions),
+                "total_required_liters": total_required,
+                "ready_required_liters": ready_required,
+                "held_required_liters": held_required,
+                "available_stock_liters": None,
+                "shortfall_liters": 0.0,
+                "coverage_ratio_pct": None,
+                "inventory_status": "UNTRACKED",
+            }
+
+        stock = round(float(available_stock_liters), 2)
+        shortfall = round(max(0.0, total_required - stock), 2)
+        coverage_pct = (
+            round(min(100.0, (stock / total_required) * 100.0), 2)
+            if total_required > 0.0
+            else 100.0
+        )
+        if shortfall == 0.0:
+            status = "SUFFICIENT"
+        elif stock >= ready_required:
+            status = "READY_COVERED_HOLD_DEFICIT"
+        else:
+            status = "DEFICIT"
+
+        return {
+            "active_missions_count": len(active_missions),
+            "total_required_liters": total_required,
+            "ready_required_liters": ready_required,
+            "held_required_liters": held_required,
+            "available_stock_liters": stock,
+            "shortfall_liters": shortfall,
+            "coverage_ratio_pct": coverage_pct,
+            "inventory_status": status,
+        }
+
 
 
 

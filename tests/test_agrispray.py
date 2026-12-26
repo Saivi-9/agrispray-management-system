@@ -1096,6 +1096,45 @@ def test_fleet_dispatch_readiness_scorecard():
     assert grounded["dispatch_readiness_tier"] == "GROUNDED"
 
 
+def test_fleet_chemical_inventory_forecast():
+    mgr = AgriSprayFleetManager()
+    empty = mgr.fleet_chemical_inventory_forecast(available_stock_liters=50.0)
+    assert empty["inventory_status"] == "EMPTY"
+    assert empty["total_required_liters"] == 0.0
+
+    mgr.register_drone(DroneUnit("DRN-I1", "Agras T40", tank_capacity_liters=40.0, battery_pct=90.0))
+    mgr.schedule_mission(
+        SprayMission("MSN-I1", "East Block", 10.0, 2.0, wind_speed_kmh=10.0, assigned_drone_id="DRN-I1")
+    )
+    mgr.schedule_mission(
+        SprayMission("MSN-I2", "West Ridge", 15.0, 2.0, wind_speed_kmh=26.0, assigned_drone_id="DRN-I1")
+    )
+
+    untracked = mgr.fleet_chemical_inventory_forecast()
+    assert untracked["inventory_status"] == "UNTRACKED"
+    assert untracked["total_required_liters"] == 50.0
+    assert untracked["ready_required_liters"] == 20.0
+    assert untracked["held_required_liters"] == 30.0
+
+    sufficient = mgr.fleet_chemical_inventory_forecast(available_stock_liters=60.0)
+    assert sufficient["inventory_status"] == "SUFFICIENT"
+    assert sufficient["shortfall_liters"] == 0.0
+    assert sufficient["coverage_ratio_pct"] == 100.0
+
+    partial = mgr.fleet_chemical_inventory_forecast(available_stock_liters=25.0)
+    assert partial["inventory_status"] == "READY_COVERED_HOLD_DEFICIT"
+    assert partial["shortfall_liters"] == 25.0
+    assert partial["coverage_ratio_pct"] == 50.0
+
+    deficit = mgr.fleet_chemical_inventory_forecast(available_stock_liters=10.0)
+    assert deficit["inventory_status"] == "DEFICIT"
+    assert deficit["shortfall_liters"] == 40.0
+    assert deficit["coverage_ratio_pct"] == 20.0
+
+    with pytest.raises(ValueError):
+        mgr.fleet_chemical_inventory_forecast(available_stock_liters=-5.0)
+
+
 
 
 
