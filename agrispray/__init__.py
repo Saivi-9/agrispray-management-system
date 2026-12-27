@@ -1163,6 +1163,41 @@ class AgriSprayFleetManager:
             "inventory_status": status,
         }
 
+    def mission_drift_exposure_audit(self, mission_id: str) -> Dict[str, object]:
+        """Compute composite off-target spray drift risk score from wind margin, thermal volatility, and payload volume."""
+        mission = next((m for m in self.missions if m.mission_id == mission_id), None)
+        if mission is None:
+            raise ValueError(f"Mission '{mission_id}' not found")
+
+        wind_ratio = min(1.5, max(0.0, mission.wind_speed_kmh / 22.0))
+        wind_component = round(wind_ratio * 50.0, 2)
+
+        temp_excess = max(0.0, mission.ambient_temp_c - 26.0)
+        humidity_deficit = max(0.0, 45.0 - mission.relative_humidity_pct)
+        volatility_component = round(min(35.0, temp_excess * 2.2 + humidity_deficit * 0.6), 2)
+
+        volume_component = round(min(15.0, mission.total_pesticide_required_liters * 0.25), 2)
+        drift_risk_score = round(min(100.0, wind_component + volatility_component + volume_component), 2)
+
+        if drift_risk_score >= 68.0 or not mission.is_wind_safe:
+            risk_tier = "HIGH_DRIFT_RISK"
+        elif drift_risk_score >= 40.0 or not mission.is_thermal_safe:
+            risk_tier = "MODERATE_DRIFT_RISK"
+        else:
+            risk_tier = "LOW_DRIFT_RISK"
+
+        return {
+            "mission_id": mission.mission_id,
+            "field_name": mission.field_name,
+            "wind_speed_kmh": mission.wind_speed_kmh,
+            "ambient_temp_c": mission.ambient_temp_c,
+            "relative_humidity_pct": mission.relative_humidity_pct,
+            "drift_risk_score": drift_risk_score,
+            "wind_component": wind_component,
+            "volatility_component": volatility_component,
+            "drift_risk_tier": risk_tier,
+        }
+
 
 
 
