@@ -1135,6 +1135,46 @@ def test_fleet_chemical_inventory_forecast():
         mgr.fleet_chemical_inventory_forecast(available_stock_liters=-5.0)
 
 
+def test_mission_drift_exposure_audit():
+    mgr = AgriSprayFleetManager()
+    mgr.register_drone(DroneUnit("DRN-DRIFT", "Agras T40", tank_capacity_liters=40.0, battery_pct=90.0))
+
+    mgr.schedule_mission(
+        SprayMission(
+            "MSN-LOW",
+            "Calm Orchard",
+            6.0,
+            2.0,
+            wind_speed_kmh=6.0,
+            ambient_temp_c=22.0,
+            relative_humidity_pct=55.0,
+            assigned_drone_id="DRN-DRIFT",
+        )
+    )
+    low = mgr.mission_drift_exposure_audit("MSN-LOW")
+    assert low["drift_risk_tier"] == "LOW_DRIFT_RISK"
+    assert low["drift_risk_score"] < 40.0
+
+    mgr.schedule_mission(
+        SprayMission(
+            "MSN-HIGH",
+            "Gusty Ridge",
+            15.0,
+            2.5,
+            wind_speed_kmh=26.0,
+            ambient_temp_c=34.0,
+            relative_humidity_pct=28.0,
+            assigned_drone_id="DRN-DRIFT",
+        )
+    )
+    high = mgr.mission_drift_exposure_audit("MSN-HIGH")
+    assert high["drift_risk_tier"] == "HIGH_DRIFT_RISK"
+    assert high["drift_risk_score"] >= 68.0
+
+    with pytest.raises(ValueError):
+        mgr.mission_drift_exposure_audit("UNKNOWN")
+
+
 
 
 
